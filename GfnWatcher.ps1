@@ -2,7 +2,8 @@
 # and relaunches the game. Requires Windows PowerShell 5.1 (built into Windows 10).
 param(
     [string]$Shortcut = '',            # default: the F1 2021 GeForce NOW desktop/Start Menu shortcut
-    [int]$IntervalSeconds = 15,        # how often to look
+    [int]$IntervalSeconds = 60,        # how often to look
+    [int]$IdleSeconds = 60,            # pause until mouse/keyboard are untouched this long; 0 = never pause
     [int]$CooldownSeconds = 90,        # wait after a relaunch before looking again
     [int]$MaxRelaunches = 10,          # stop after this many; 0 = no limit
     [string[]]$ProcessName = @('GeForceNOW', 'GeForceNOWStreamer'),
@@ -35,6 +36,13 @@ public static class Win {
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
     [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+    struct LASTINPUTINFO { public uint cbSize, dwTime; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO i);
+    public static double IdleSeconds() {
+        var i = new LASTINPUTINFO(); i.cbSize = (uint)Marshal.SizeOf(i);
+        if (!GetLastInputInfo(ref i)) return 0;
+        return unchecked((uint)Environment.TickCount - i.dwTime) / 1000.0;
+    }
     public static void Click() { mouse_event(2,0,0,0,UIntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(4,0,0,0,UIntPtr.Zero); }
     // Windows only lets a background program take focus after some input; an Alt tap provides it.
     public static bool Focus(IntPtr h) {
@@ -74,6 +82,8 @@ function Write-Log([string]$Text) {
     Write-Host $line
     Add-Content -Path (Join-Path $PSScriptRoot 'watcher.log') -Value $line -Encoding UTF8
 }
+
+function Test-UserActive { $IdleSeconds -gt 0 -and [Win]::IdleSeconds() -lt $IdleSeconds }
 
 function Wait-WinRt($Operation, [type]$ResultType) {
     $task = $script:AsTask.MakeGenericMethod($ResultType).Invoke($null, @($Operation))
@@ -178,9 +188,17 @@ if (-not $created) { Write-Host 'The watcher is already running.'; exit 1 }
 
 try {
     Write-Log "Watching every $IntervalSeconds s. Will relaunch: $(Split-Path $Shortcut -Leaf). Press Ctrl+C to stop."
+    if ($IdleSeconds -gt 0) { Write-Log "Pauses while the mouse or keyboard is in use, until idle for $IdleSeconds s." }
     $count = 0
+    $paused = $false
     while ($true) {
         try {
+            if (Test-UserActive) {
+                if (-not $paused) { Write-Log 'Paused: mouse or keyboard in use.'; $paused = $true }
+                Start-Sleep -Seconds $IntervalSeconds
+                continue
+            }
+            if ($paused) { Write-Log 'Resumed.'; $paused = $false }
             $ids = @(Get-Process -Name $ProcessName -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
             if ($ids.Count) {
                 foreach ($handle in [Win]::WindowsOf([int[]]$ids)) {
@@ -188,6 +206,7 @@ try {
                     if (-not $hit) { continue }
                     Write-Log 'Found "Session Ended Due to Inactivity".'
                     if ($DryRun) { Write-Log 'Dry run: nothing clicked or launched.'; break }
+                    if (Test-UserActive) { Write-Log 'Input detected, leaving the dialog for now.'; break }
                     Close-Dialog $handle $hit
                     Start-Process -FilePath $Shortcut
                     $count++
