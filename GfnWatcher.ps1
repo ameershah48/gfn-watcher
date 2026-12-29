@@ -7,6 +7,7 @@ param(
     [int]$CooldownSeconds = 90,        # wait after a relaunch before looking again
     [int]$MaxRelaunches = 10,          # stop after this many; 0 = no limit
     [string[]]$ProcessName = @('GeForceNOW', 'GeForceNOWStreamer'),
+    [switch]$ShowWindow,               # keep the watcher window open instead of minimizing it
     [switch]$DryRun,                   # report the dialog but do not click or launch
     [string]$TestImage = ''            # check one image file, then exit
 )
@@ -24,6 +25,9 @@ public static class Win {
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    public static void MinimizeConsole() { var h = GetConsoleWindow(); if (h != IntPtr.Zero) ShowWindow(h, 6); }
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -189,6 +193,7 @@ if (-not $created) { Write-Host 'The watcher is already running.'; exit 1 }
 try {
     Write-Log "Watching every $IntervalSeconds s. Will relaunch: $(Split-Path $Shortcut -Leaf). Press Ctrl+C to stop."
     if ($IdleSeconds -gt 0) { Write-Log "Pauses while the mouse or keyboard is in use, until idle for $IdleSeconds s." }
+    if (-not $ShowWindow) { [Win]::MinimizeConsole() }
     $count = 0
     $paused = $false
     while ($true) {
