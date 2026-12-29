@@ -5,7 +5,7 @@ param(
     [int]$IntervalSeconds = 60,        # how often to look
     [int]$IdleSeconds = 60,            # pause until mouse/keyboard are untouched this long; 0 = never pause
     [int]$CooldownSeconds = 90,        # wait after a relaunch before looking again
-    [int]$MaxRelaunches = 10,          # stop after this many; 0 = no limit
+    [int]$MaxRelaunches = 0,           # 0 = no limit; otherwise stop after this many
     [string[]]$ProcessName = @('GeForceNOW', 'GeForceNOWStreamer'),
     [switch]$ShowWindow,               # keep the watcher window open instead of minimizing it
     [switch]$DryRun,                   # report the dialog but do not click or launch
